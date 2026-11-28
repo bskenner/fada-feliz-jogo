@@ -150,7 +150,6 @@
         <div class="chips">
           <div class="chip" id="lives">❤ ❤</div>
           <div class="chip super" id="superChip" hidden>✨ SUPER FADA</div>
-          <div class="chip" id="stamina" title="Asas">✦ ✦ ✦ ✦ ✦</div>
           <div class="chip" id="flowers">✿ 0</div>
           <div class="chip" id="time">⏱ 0:00</div>
         </div>
@@ -182,13 +181,12 @@
   <script>
 
 (function () {
-  const VIEW_WIDTH = 1200, VIEW_HEIGHT = 620, WORLD_WIDTH = 6200, PORTAL_X = 6000, PORTAL_Y = 510, MAX_STAMINA = 5, START_LIVES = 2;
+  const VIEW_WIDTH = 1200, VIEW_HEIGHT = 620, WORLD_WIDTH = 6200, PORTAL_X = 6000, PORTAL_Y = 510, START_LIVES = 2, SKY_CEILING = 100;
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const overlay = document.getElementById('overlay');
   const hudEl = document.getElementById('hud');
   const livesEl = document.getElementById('lives');
-  const staminaEl = document.getElementById('stamina');
   const flowersEl = document.getElementById('flowers');
   const timeEl = document.getElementById('time');
   const progEl = document.getElementById('prog');
@@ -226,8 +224,12 @@
       for (let i = 0; i < 5; i++) blooms.push({ x: gap + i * 45, y: 335 - Math.sin(i / 4 * Math.PI) * 65, collected: false });
     }
     const enemies = [690, 1550, 2100, 2840, 3260, 4030, 4510, 5220, 5680].map((x, i) => ({
-      x, y: 478, w: 42, h: 32, alive: true, origin: x, range: 65 + (i % 3) * 12, speed: i % 2 ? 55 : -48,
+      x, y: 478, w: 42, h: 32, alive: true, origin: x, range: 65 + (i % 3) * 12, speed: i % 2 ? 55 : -48, fly: false, baseY: 478,
     }));
+    const flyers = [[980, 250, 95, 52], [2010, 225, 110, -58], [3380, 235, 100, 50], [4860, 220, 100, -55]].map(([x, y, range, speed]) => ({
+      x, y, w: 42, h: 32, alive: true, origin: x, range, speed, fly: true, baseY: y,
+    }));
+    enemies.push(...flyers);
     const tooth = { x: 2780, y: 328, collected: false };
     return { platforms: [...ground, ...ledges], blooms, enemies, tooth };
   }
@@ -235,11 +237,11 @@
 
   class GameEngine {
     constructor() {
-      this.state = { mode: 'start', player: makePlayer(), camera: 0, flowers: 0, lives: START_LIVES, stamina: MAX_STAMINA, super: false, popup: 0, elapsed: 0, time: 0, ...makeLevel(), shots: [], particles: [] };
+      this.state = { mode: 'start', player: makePlayer(), camera: 0, flowers: 0, lives: START_LIVES, super: false, popup: 0, elapsed: 0, time: 0, flaps: 0, ...makeLevel(), shots: [], particles: [] };
       this.held = new Set(); this.cooldown = 0; this.castQueued = false; this.checkpoint = 110; this.accumulator = 0;
     }
     start() {
-      Object.assign(this.state, { mode: 'playing', player: makePlayer(), camera: 0, flowers: 0, lives: START_LIVES, stamina: MAX_STAMINA, super: false, popup: 0, elapsed: 0, time: 0, ...makeLevel(), shots: [], particles: [] });
+      Object.assign(this.state, { mode: 'playing', player: makePlayer(), camera: 0, flowers: 0, lives: START_LIVES, super: false, popup: 0, elapsed: 0, time: 0, flaps: 0, ...makeLevel(), shots: [], particles: [] });
       this.held.clear(); this.checkpoint = 110; this.cooldown = 0; this.castQueued = false; this.accumulator = 0;
     }
     pause() {
@@ -262,9 +264,8 @@
       this.held.add(control);
       const p = this.state.player;
       if (control === 'flap') {
-        if (this.state.stamina < 1) return;
-        this.state.stamina -= 1;
         p.vy = Math.max(-460, p.vy - 270); p.grounded = false; p.flap = 0.24;
+        this.state.flaps++;
         this.burst(p.x + p.w / 2, p.y + 30, '#d6b7ff', 6);
       }
       if (control === 'cast') {
@@ -281,7 +282,7 @@
     }
     loseLife() {
       const s = this.state, fell = s.player.y > VIEW_HEIGHT + 100;
-      s.shots = []; s.stamina = MAX_STAMINA; this.held.clear(); this.castQueued = false;
+      s.shots = []; this.held.clear(); this.castQueued = false;
       if (s.super) {
         s.super = false; s.popup = 0;
         this.burst(s.player.x + 17, s.player.y + 26, '#ffe27a', 22);
@@ -316,7 +317,6 @@
       if (this.castQueued && this.cooldown <= 0) this.fireCast();
       p.invulnerable = Math.max(0, p.invulnerable - dt);
       p.flap = Math.max(0, p.flap - dt);
-      if (p.grounded) s.stamina = Math.min(MAX_STAMINA, s.stamina + 6 * dt);
       const axis = Number(this.held.has('right')) - Number(this.held.has('left'));
       const maxVx = s.super ? 560 : 470;
       if (axis) { p.vx = clamp(p.vx + axis * (p.grounded ? (s.super ? 1000 : 850) : (s.super ? 720 : 600)) * dt, -maxVx, maxVx); p.facing = axis > 0 ? 1 : -1; }
@@ -331,7 +331,10 @@
       const oldBottom = p.y + p.h;
       p.vy = Math.min(650, p.vy + 780 * dt);
       p.y += p.vy * dt;
-      if (p.y < 22) { p.y = 22; p.vy = Math.max(0, p.vy); }
+      if (p.y < SKY_CEILING) {
+        p.y = SKY_CEILING;
+        if (p.vy < 0) p.vy = 70;
+      }
       p.grounded = false;
       if (p.vy >= 0) {
         let landing;
@@ -362,6 +365,7 @@
           enemy.x = clamp(enemy.x, enemy.origin - enemy.range, enemy.origin + enemy.range);
           enemy.speed *= -1;
         }
+        if (enemy.fly) enemy.y = enemy.baseY + Math.sin(s.time * 2.2 + enemy.origin * 0.01) * 26;
       }
       for (const shot of s.shots) {
         shot.x += shot.vx * dt; shot.life -= dt;
@@ -653,7 +657,6 @@
   }
 
   function hearts(n) { return n > 0 ? Array.from({ length: n }, () => '❤').join(' ') : '0'; }
-  function wings(n) { return Array.from({ length: MAX_STAMINA }, (_, i) => i < Math.floor(n) ? '✦' : '·').join(' '); }
 
   function renderOverlay() {
     const s = engine.state, mode = s.mode;
@@ -663,7 +666,6 @@
     btnPause.title = mode === 'paused' ? 'Continuar' : 'Pausar';
     touch.classList.toggle('show', mode === 'playing');
     livesEl.textContent = hearts(s.lives);
-    if (staminaEl) staminaEl.textContent = wings(s.stamina);
     if (superChip) superChip.hidden = !s.super;
     if (bannerEl) bannerEl.classList.toggle('show', s.popup > 0);
     flowersEl.textContent = '✿ ' + s.flowers + ' / ' + s.blooms.length;
@@ -694,7 +696,7 @@
         </ul>
         <p class="hint">Você tem 2 vidas. Se perder as duas, é fim de jogo.</p>
         <p class="hint">No caminho há um dente mágico. Pegue-o para virar Super Fada: o próximo golpe não tira uma vida (você volta ao normal), e a magia fica mais forte.</p>
-        <p class="hint">As asas cansam no ar — aterrisse para recuperar o fôlego. Colha flores e alcance o portal no fim do jardim.</p>
+        <p class="hint">Cada toque na seta para cima bate as asas. No alto do céu há um limite macio, então ela não sai da tela. Cuidado com os insetos no chão e no ar. Colha flores e alcance o portal no fim do jardim.</p>
         <div class="actions"><button class="soft" id="goBack">Voltar</button><button class="big" id="goPlay">▶ Jogar</button></div>
       </div>`;
       document.getElementById('goBack').onclick = () => { showHow = false; lastMode = ''; renderOverlay(); };
@@ -729,8 +731,7 @@
       hudAcc = 0;
       const s = engine.state;
       livesEl.textContent = hearts(s.lives);
-      if (staminaEl) staminaEl.textContent = wings(s.stamina);
-      if (superChip) superChip.hidden = !s.super;
+        if (superChip) superChip.hidden = !s.super;
       if (bannerEl) bannerEl.classList.toggle('show', s.popup > 0);
       flowersEl.textContent = '✿ ' + s.flowers + ' / ' + s.blooms.length;
       timeEl.textContent = '⏱ ' + fmt(Math.floor(s.elapsed));
