@@ -6,11 +6,11 @@ Textos da interface em português do Brasil. Os visuais são desenhados no canva
 
 ## Jogar agora
 
-- **Link jogável (GitHub Pages):** https://bskenner.github.io/fada-feliz-jogo/
-- **Neste repositório:** abra o arquivo `index.html` no navegador (não precisa instalar nada).
-- **Replit (cópia anterior):** o editor está em https://replit.com/@bskenner86/fadafeliz e há um link publicado em https://front-petty-aggregator.replit.app — essa cópia ainda não tem esta versão (sons e asas sem limite).
+- **Link jogável (Replit):** https://front-petty-aggregator.replit.app
+- **No Replit (editor e prévia):** https://replit.com/@bskenner86/fadafeliz
+- **Neste repositório:** cópia de reserva; abra o arquivo `index.html` no navegador (não precisa instalar nada).
 
-No plano Starter do Replit, o app publicado gratuito pode expirar após 30 dias.
+No plano Starter do Replit, o app publicado gratuito pode expirar após 30 dias; dá para republicar pelo próprio Replit.
 
 ## Controles
 
