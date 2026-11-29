@@ -6,13 +6,11 @@ Textos da interface em português do Brasil. Os visuais são desenhados no canva
 
 ## Jogar agora
 
-- **Jogar no link público:** https://front-petty-aggregator.replit.app
-- **No Replit (editor e prévia):** https://replit.com/@bskenner86/FrontPettyAggregator
 - **Neste repositório:** abra o arquivo `index.html` no navegador (não precisa instalar nada).
+- **GitHub Pages:** o link jogável desta versão será o site Pages deste repositório (veja o commit mais recente e a seção abaixo depois da publicação).
+- **Replit (cópia anterior):** o editor está em https://replit.com/@bskenner86/fadafeliz e há um link publicado em https://front-petty-aggregator.replit.app — essa cópia pode estar atrás desta versão (ainda com o limite antigo das asas).
 
-No plano Starter do Replit, o app publicado gratuito pode expirar após 30 dias; dá para republicar pelo próprio Replit.
-
-O app no Replit recebeu o nome automático *FrontPettyAggregator*, mas o jogo se chama **Fada Feliz**.
+No plano Starter do Replit, o app publicado gratuito pode expirar após 30 dias.
 
 ## Controles
 
@@ -22,9 +20,14 @@ O app no Replit recebeu o nome automático *FrontPettyAggregator*, mas o jogo se
 | ↑ | Bater as asas. Cada toque dá um impulso; toque várias vezes para subir ou planar. Não há limite de batidas; no alto do céu ela encontra um limite macio e não sai da tela. |
 | Espaço | Lançar um encanto (projétil) que derrota os insetos espinhosos. |
 | P ou Esc | Pausar ou continuar. |
+| M | Ligar ou desligar o som e a música. |
 | Enter | Começar, continuar ou jogar de novo. |
 
 No celular ou tablet, use os botões na tela (esquerda/direita, magia e voar).
+
+## Som e música
+
+Sons e música de fundo são gerados no navegador (Web Audio API), sem arquivos pagos. Há efeitos para bater as asas, correr, lançar e acertar o encanto, colher flores, pegar o dente (jingle da Super Fada), levar dano, perder vida, fim de jogo, vitória e pausa. A melodia alegre em tom maior começa no primeiro toque, fica em volume baixo (cerca de 30%) e abaixa ainda mais na pausa. O botão 🔊/🔇 e a tecla **M** ligam ou desligam o som.
 
 ## Objetivo
 

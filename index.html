@@ -140,6 +140,7 @@
         <div class="tag">um jardim inteiro até o portal</div>
       </div>
       <div class="btns">
+        <button class="icon-btn" id="btnMute" title="Som ligado (M)" aria-label="Som ligado (M)" aria-pressed="false">🔊</button>
         <button class="icon-btn" id="btnPause" hidden title="Pausar" aria-label="Pausar">❚❚</button>
         <button class="icon-btn" id="btnFull" title="Tela cheia" aria-label="Tela cheia">⛶</button>
       </div>
@@ -174,6 +175,7 @@
         <kbd>↑</kbd> voar
         <kbd>Espaço</kbd> magia
         <kbd>P</kbd> pausa
+        <kbd>M</kbd> som
       </div>
       <div>Jardim de 62 passos de fada</div>
     </footer>
@@ -191,6 +193,7 @@
   const timeEl = document.getElementById('time');
   const progEl = document.getElementById('prog');
   const btnPause = document.getElementById('btnPause');
+  const btnMute = document.getElementById('btnMute');
   const btnFull = document.getElementById('btnFull');
   const stage = document.getElementById('stage');
   const touch = document.getElementById('touch');
@@ -201,6 +204,222 @@
   const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
   const fmt = (sec) => { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return m + ':' + String(s).padStart(2, '0'); };
+
+  const FadaAudio = (() => {
+    const MUSIC_VOL = 0.30, PAUSE_VOL = 0.09, BPM = 108, BEAT = 60 / BPM, LOOP = 16;
+    let ctx, master, musicGain, sfxGain, noise, muted = false, ready = false, musicOn = false, ducked = false;
+    let schedTimer = 0, nextBeatAt = 0, beatIndex = 0, flowerStep = 0;
+    try { muted = (typeof localStorage !== 'undefined') && localStorage.getItem('fada-mute') === '1'; } catch (err) {}
+
+    const lead = [
+      [0, 523.25, 0.45], [0.5, 523.25, 0.45], [1, 659.25, 0.45], [1.5, 783.99, 0.45],
+      [2, 659.25, 0.7], [2.75, 587.33, 0.25], [3, 659.25, 0.95],
+      [4, 698.46, 0.45], [4.5, 880.00, 0.45], [5, 783.99, 0.45], [5.5, 659.25, 0.45],
+      [6, 587.33, 0.45], [6.5, 659.25, 0.45], [7, 523.25, 0.95],
+      [8, 783.99, 0.45], [8.5, 659.25, 0.45], [9, 523.25, 0.45], [9.5, 587.33, 0.45],
+      [10, 659.25, 0.45], [10.5, 783.99, 0.45], [11, 880.00, 0.45], [11.5, 783.99, 0.45],
+      [12, 698.46, 0.45], [12.5, 659.25, 0.45], [13, 587.33, 0.45], [13.5, 523.25, 0.45],
+      [14, 392.00, 0.45], [14.5, 523.25, 1.45],
+    ];
+    const bass = [
+      [0, 130.81], [2, 174.61], [4, 196.00], [6, 130.81],
+      [8, 110.00], [10, 174.61], [12, 196.00], [14, 130.81],
+    ];
+
+    function tnow() { return ctx ? ctx.currentTime : 0; }
+
+    function dest() { return sfxGain; }
+
+    function tone(freq, time, dur, type, peak, out, slide) {
+      if (!ctx) return;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, time);
+      if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slide), time + dur);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), time + Math.min(0.02, dur * 0.2));
+      g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+      osc.connect(g); g.connect(out || dest());
+      osc.start(time); osc.stop(time + dur + 0.02);
+    }
+
+    function puff(time, dur, peak, freq, q) {
+      if (!ctx || !noise) return;
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = freq || 900;
+      f.Q.value = q || 1.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), time + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+      src.connect(f); f.connect(g); g.connect(dest());
+      src.start(time); src.stop(time + dur + 0.02);
+    }
+
+    function unlock() {
+      if (typeof window === 'undefined') return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!ctx) {
+        ctx = new AC();
+        master = ctx.createGain();
+        master.gain.value = muted ? 0 : 1;
+        master.connect(ctx.destination);
+        sfxGain = ctx.createGain(); sfxGain.gain.value = 0.9; sfxGain.connect(master);
+        musicGain = ctx.createGain(); musicGain.gain.value = 0; musicGain.connect(master);
+        noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.4), ctx.sampleRate);
+        const data = noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        ready = true;
+      }
+      if (ctx.state === 'suspended') ctx.resume();
+      if (!muted && !musicOn) startMusic();
+    }
+
+    function setMuted(value) {
+      muted = !!value;
+      try { if (typeof localStorage !== 'undefined') localStorage.setItem('fada-mute', muted ? '1' : '0'); } catch (err) {}
+      if (master) {
+        master.gain.cancelScheduledValues(tnow());
+        master.gain.setTargetAtTime(muted ? 0 : 1, tnow(), 0.04);
+      }
+      if (!muted) unlock();
+      syncBtn();
+    }
+
+    function toggle() { setMuted(!muted); }
+
+    function duck(pause) {
+      ducked = !!pause;
+      if (!musicGain || !musicOn) return;
+      const target = muted ? 0 : (ducked ? PAUSE_VOL : MUSIC_VOL);
+      musicGain.gain.cancelScheduledValues(tnow());
+      musicGain.gain.setTargetAtTime(target, tnow(), 0.08);
+    }
+
+    function scheduleLoop() {
+      if (!ctx || !musicOn) return;
+      const ahead = tnow() + 1.15;
+      while (nextBeatAt < ahead) {
+        const start = nextBeatAt;
+        const beat = beatIndex % LOOP;
+        for (const [off, freq, dur] of lead) {
+          if (Math.abs(off - beat) < 1e-6) tone(freq, start, dur * BEAT, 'triangle', 0.07, musicGain);
+        }
+        for (const [off, freq] of bass) {
+          if (Math.abs(off - beat) < 1e-6) tone(freq, start, BEAT * 1.85, 'sine', 0.09, musicGain);
+        }
+        if (beat % 2 === 0) tone(freqForPad(beat), start, BEAT * 1.9, 'sine', 0.025, musicGain);
+        nextBeatAt += BEAT;
+        beatIndex++;
+      }
+      schedTimer = setTimeout(scheduleLoop, 180);
+    }
+
+    function freqForPad(beat) {
+      if (beat < 2) return 196.00;
+      if (beat < 4) return 220.00;
+      if (beat < 6) return 246.94;
+      if (beat < 8) return 196.00;
+      if (beat < 10) return 164.81;
+      if (beat < 12) return 220.00;
+      if (beat < 14) return 246.94;
+      return 196.00;
+    }
+
+    function startMusic() {
+      if (!ctx || muted) return;
+      if (ctx.state === 'suspended') ctx.resume();
+      if (musicOn) { duck(ducked); return; }
+      musicOn = true;
+      beatIndex = 0;
+      nextBeatAt = tnow() + 0.06;
+      musicGain.gain.cancelScheduledValues(tnow());
+      musicGain.gain.setValueAtTime(0.0001, tnow());
+      musicGain.gain.exponentialRampToValueAtTime(ducked ? PAUSE_VOL : MUSIC_VOL, tnow() + 0.4);
+      scheduleLoop();
+    }
+
+    function stopMusic() {
+      musicOn = false;
+      if (schedTimer) { clearTimeout(schedTimer); schedTimer = 0; }
+      if (musicGain && ctx) {
+        musicGain.gain.cancelScheduledValues(tnow());
+        musicGain.gain.setTargetAtTime(0.0001, tnow(), 0.08);
+      }
+    }
+
+    function play(name) {
+      if (!ready || !ctx) return;
+      const t = tnow();
+      if (name === 'flap') {
+        puff(t, 0.14, 0.22, 1400, 0.9);
+        tone(720, t, 0.12, 'sine', 0.11, dest(), 380);
+      } else if (name === 'step') {
+        puff(t, 0.07, 0.08, 280, 0.8);
+        tone(190, t, 0.06, 'sine', 0.06, dest(), 120);
+      } else if (name === 'cast') {
+        puff(t, 0.1, 0.12, 2000, 1.4);
+        tone(740, t, 0.12, 'triangle', 0.16, dest(), 1400);
+        tone(1180, t + 0.04, 0.14, 'sine', 0.12, dest(), 1800);
+      } else if (name === 'hit') {
+        puff(t, 0.16, 0.22, 700, 0.7);
+        tone(420, t, 0.16, 'triangle', 0.18, dest(), 160);
+      } else if (name === 'flower') {
+        const scale = [659.25, 783.99, 880.00, 1046.5, 1174.7];
+        const f = scale[flowerStep % scale.length];
+        flowerStep++;
+        tone(f, t, 0.18, 'sine', 0.16);
+        tone(f * 2, t + 0.03, 0.16, 'sine', 0.07);
+      } else if (name === 'tooth') {
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        notes.forEach((f, i) => tone(f, t + i * 0.09, 0.28, 'triangle', 0.16));
+        tone(1568, t + 0.48, 0.4, 'sine', 0.1);
+      } else if (name === 'hurt') {
+        puff(t, 0.18, 0.25, 420, 0.6);
+        tone(220, t, 0.18, 'square', 0.1, dest(), 140);
+        tone(233, t, 0.16, 'square', 0.07, dest(), 150);
+      } else if (name === 'loseLife') {
+        tone(523.25, t, 0.2, 'sine', 0.14);
+        tone(392.00, t + 0.12, 0.22, 'sine', 0.13);
+        tone(329.63, t + 0.26, 0.28, 'sine', 0.12);
+        tone(261.63, t + 0.42, 0.4, 'triangle', 0.12);
+      } else if (name === 'over') {
+        stopMusic();
+        tone(392.00, t, 0.35, 'sine', 0.14);
+        tone(349.23, t + 0.28, 0.4, 'sine', 0.13);
+        tone(293.66, t + 0.58, 0.45, 'sine', 0.12);
+        tone(246.94, t + 0.95, 0.8, 'triangle', 0.14);
+      } else if (name === 'win') {
+        stopMusic();
+        const fanfare = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5];
+        fanfare.forEach((f, i) => tone(f, t + i * 0.11, 0.28, i > 3 ? 'sine' : 'triangle', 0.16));
+        tone(1568, t + 0.8, 0.7, 'sine', 0.1);
+      } else if (name === 'pause') {
+        tone(659.25, t, 0.12, 'sine', 0.08);
+        tone(523.25, t + 0.1, 0.16, 'sine', 0.07);
+      }
+    }
+
+    function syncBtn() {
+      if (typeof document === 'undefined') return;
+      const btn = document.getElementById('btnMute');
+      if (!btn) return;
+      btn.textContent = muted ? '🔇' : '🔊';
+      btn.title = muted ? 'Som desligado (M)' : 'Som ligado (M)';
+      btn.setAttribute('aria-label', btn.title);
+      btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    }
+
+    return { unlock, toggle, setMuted, duck, play, startMusic, stopMusic, isMuted: () => muted, syncBtn };
+  })();
+
+  function cue(name) { try { FadaAudio.play(name); } catch (err) {} }
+
 
   function makeLevel() {
     const ground = [[0, 1060], [1240, 1080], [2550, 950], [3710, 990], [4920, 1280]]
@@ -238,15 +457,22 @@
   class GameEngine {
     constructor() {
       this.state = { mode: 'start', player: makePlayer(), camera: 0, flowers: 0, lives: START_LIVES, super: false, popup: 0, elapsed: 0, time: 0, flaps: 0, ...makeLevel(), shots: [], particles: [] };
-      this.held = new Set(); this.cooldown = 0; this.castQueued = false; this.checkpoint = 110; this.accumulator = 0;
+      this.held = new Set(); this.cooldown = 0; this.castQueued = false; this.checkpoint = 110; this.accumulator = 0; this.stepClock = 0;
     }
     start() {
       Object.assign(this.state, { mode: 'playing', player: makePlayer(), camera: 0, flowers: 0, lives: START_LIVES, super: false, popup: 0, elapsed: 0, time: 0, flaps: 0, ...makeLevel(), shots: [], particles: [] });
-      this.held.clear(); this.checkpoint = 110; this.cooldown = 0; this.castQueued = false; this.accumulator = 0;
+      this.held.clear(); this.checkpoint = 110; this.cooldown = 0; this.castQueued = false; this.accumulator = 0; this.stepClock = 0;
+      try { FadaAudio.duck(false); FadaAudio.startMusic(); } catch (err) {}
     }
     pause() {
-      if (this.state.mode === 'playing') this.state.mode = 'paused';
-      else if (this.state.mode === 'paused') this.state.mode = 'playing';
+      if (this.state.mode === 'playing') {
+        this.state.mode = 'paused';
+        cue('pause');
+        try { FadaAudio.duck(true); } catch (err) {}
+      } else if (this.state.mode === 'paused') {
+        this.state.mode = 'playing';
+        try { FadaAudio.duck(false); } catch (err) {}
+      }
       this.held.clear();
     }
     fireCast() {
@@ -258,6 +484,7 @@
       });
       this.cooldown = powered ? 0.16 : 0.22; this.castQueued = false;
       this.burst(p.x + p.w / 2 + p.facing * 26, p.y + 24, powered ? '#ffe27a' : '#ffdc7e', powered ? 8 : 4);
+      cue('cast');
     }
     press(control) {
       if (this.state.mode !== 'playing' || this.held.has(control)) return;
@@ -267,6 +494,7 @@
         p.vy = Math.max(-460, p.vy - 270); p.grounded = false; p.flap = 0.24;
         this.state.flaps++;
         this.burst(p.x + p.w / 2, p.y + 30, '#d6b7ff', 6);
+        cue('flap');
       }
       if (control === 'cast') {
         if (this.cooldown <= 0) this.fireCast();
@@ -283,6 +511,7 @@
     loseLife() {
       const s = this.state, fell = s.player.y > VIEW_HEIGHT + 100;
       s.shots = []; this.held.clear(); this.castQueued = false;
+      cue('hurt');
       if (s.super) {
         s.super = false; s.popup = 0;
         this.burst(s.player.x + 17, s.player.y + 26, '#ffe27a', 22);
@@ -295,7 +524,8 @@
         return;
       }
       s.lives--;
-      if (s.lives <= 0) { s.mode = 'over'; return; }
+      if (s.lives <= 0) { s.mode = 'over'; cue('over'); return; }
+      cue('loseLife');
       s.player = { ...makePlayer(), x: this.checkpoint, invulnerable: 2 };
       s.camera = clamp(this.checkpoint - 260, 0, WORLD_WIDTH - VIEW_WIDTH);
     }
@@ -346,10 +576,14 @@
           if (landing.ground && p.x > this.checkpoint + 650 && p.x > landing.x + 70 && p.x < landing.x + landing.w - 100) this.checkpoint = p.x;
         }
       }
+      if (p.grounded && Math.abs(p.vx) > 90) {
+        this.stepClock += dt * Math.min(2.4, Math.abs(p.vx) / 200);
+        if (this.stepClock >= 0.22) { this.stepClock = 0; cue('step'); }
+      } else this.stepClock = 0;
       if (p.y > VIEW_HEIGHT + 100) { this.loseLife(); return; }
       for (const flower of s.blooms) {
         if (!flower.collected && Math.abs(p.x + p.w / 2 - flower.x) < 31 && Math.abs(p.y + p.h / 2 - flower.y) < 40) {
-          flower.collected = true; s.flowers++; this.burst(flower.x, flower.y, '#ffca69', 10);
+          flower.collected = true; s.flowers++; this.burst(flower.x, flower.y, '#ffca69', 10); cue('flower');
         }
       }
       const tooth = s.tooth;
@@ -357,6 +591,7 @@
         tooth.collected = true; s.super = true; s.popup = 2.2;
         this.burst(tooth.x, tooth.y, '#ffe27a', 28);
         this.burst(tooth.x, tooth.y, '#fff6cf', 12);
+        cue('tooth');
       }
       for (const enemy of s.enemies) {
         if (!enemy.alive) continue;
@@ -372,7 +607,7 @@
         for (const enemy of s.enemies) {
           const r = shot.big ? 20 : 12;
           if (shot.life > 0 && enemy.alive && overlap({ x: shot.x - r, y: shot.y - r, w: r * 2, h: r * 2 }, enemy)) {
-            shot.life = 0; enemy.alive = false; this.burst(enemy.x + 21, enemy.y + 16, '#d7a7ed', 18); break;
+            shot.life = 0; enemy.alive = false; this.burst(enemy.x + 21, enemy.y + 16, '#d7a7ed', 18); cue('hit'); break;
           }
         }
       }
@@ -386,7 +621,7 @@
       s.particles = s.particles.filter(particle => particle.life > 0);
       const target = clamp(p.x - VIEW_WIDTH * 0.3, 0, WORLD_WIDTH - VIEW_WIDTH);
       s.camera += (target - s.camera) * (1 - Math.exp(-7 * dt));
-      if (p.x + p.w / 2 >= 6000 - 65 && p.y + p.h > 370) { s.mode = 'won'; this.held.clear(); this.burst(6000, 420, '#ffd777', 35); }
+      if (p.x + p.w / 2 >= 6000 - 65 && p.y + p.h > 370) { s.mode = 'won'; this.held.clear(); this.burst(6000, 420, '#ffd777', 35); cue('win'); }
     }
   }
 
@@ -650,7 +885,7 @@
   let showHow = false, lastMode = '';
 
   function releaseAll() { ['left', 'right', 'flap', 'cast'].forEach((a) => engine.release(a)); }
-  function start() { releaseAll(); showHow = false; engine.start(); renderOverlay(); }
+  function start() { releaseAll(); showHow = false; try { FadaAudio.unlock(); FadaAudio.duck(false); } catch (err) {} engine.start(); renderOverlay(); }
   function togglePause() {
     const m = engine.state.mode;
     if (m === 'playing' || m === 'paused') { releaseAll(); engine.pause(); renderOverlay(); }
@@ -693,6 +928,7 @@
           <li><span><kbd>↑</kbd></span> Bater as asas. Toque várias vezes para subir.</li>
           <li><span><kbd>Espaço</kbd></span> Lançar magia nos insetos.</li>
           <li><span><kbd>P</kbd></span> Pausar ou continuar.</li>
+          <li><span><kbd>M</kbd></span> Ligar ou desligar o som e a música.</li>
         </ul>
         <p class="hint">Você tem 2 vidas. Se perder as duas, é fim de jogo.</p>
         <p class="hint">No caminho há um dente mágico. Pegue-o para virar Super Fada: o próximo golpe não tira uma vida (você volta ao normal), e a magia fica mais forte.</p>
@@ -751,6 +987,7 @@
       return;
     }
     if (e.code === 'KeyP' || e.code === 'Escape') { e.preventDefault(); togglePause(); }
+    else if (e.code === 'KeyM') { e.preventDefault(); if (!e.repeat) { FadaAudio.unlock(); FadaAudio.toggle(); } }
     else if (e.code === 'Enter') {
       const m = engine.state.mode;
       if (m === 'start' || m === 'won' || m === 'over') { e.preventDefault(); start(); }
@@ -762,6 +999,13 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseAll(); if (engine.state.mode === 'playing') { engine.pause(); renderOverlay(); } } });
 
   btnPause.addEventListener('click', togglePause);
+  if (btnMute) {
+    btnMute.addEventListener('click', () => { FadaAudio.unlock(); FadaAudio.toggle(); });
+    FadaAudio.syncBtn();
+  }
+  const armAudio = () => { try { FadaAudio.unlock(); } catch (err) {} };
+  window.addEventListener('pointerdown', armAudio);
+  window.addEventListener('keydown', armAudio);
   btnFull.addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else stage.requestFullscreen && stage.requestFullscreen();
